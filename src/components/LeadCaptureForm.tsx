@@ -31,8 +31,27 @@ export const LeadCaptureForm = () => {
     setValidationErrors(errors);
 
     if (errors.length === 0) {
-      // Send confirmation email
       try {
+        // Сначала сохраняем в базу данных
+        const { data: leadData, error: dbError } = await supabase
+          .from('leads')
+          .insert({
+            name: formData.name,
+            email: formData.email,
+            industry: formData.industry,
+            session_id: crypto.randomUUID(), // Генерируем уникальный ID сессии
+          })
+          .select()
+          .single();
+
+        if (dbError) {
+          console.error('Error saving lead to database:', dbError);
+          throw new Error('Failed to save lead to database');
+        }
+
+        console.log('Lead saved to database successfully:', leadData);
+
+        // Затем отправляем email
         const { error: emailError } = await supabase.functions.invoke('send-confirmation', {
           body: {
             name: formData.name,
@@ -43,27 +62,29 @@ export const LeadCaptureForm = () => {
 
         if (emailError) {
           console.error('Error sending confirmation email:', emailError);
+          // Email не отправился, но lead сохранен в БД
         } else {
           console.log('Confirmation email sent successfully');
         }
-      } catch (emailError) {
-        console.error('Error calling email function:', emailError);
-      }
 
-      const lead = {
-        name: formData.name,
-        email: formData.email,
-        industry: formData.industry,
-        submitted_at: new Date().toISOString(), 
-      };
-      
-      // Use the store's addLead method which includes validation
-      addLead(lead);
-      
-      // Update local state
-      setLeads([...leads, lead]);
-      setSubmitted(true);
-      setFormData({ name: '', email: '', industry: '' });
+        // Обновляем store и локальное состояние
+        const lead = {
+          name: formData.name,
+          email: formData.email,
+          industry: formData.industry,
+          submitted_at: new Date().toISOString(), 
+        };
+        
+        addLead(lead);
+        setLeads([...leads, lead]);
+        setSubmitted(true);
+        setFormData({ name: '', email: '', industry: '' });
+        setValidationErrors([]); // Очищаем ошибки валидации
+        
+      } catch (error) {
+        console.error('Error in form submission:', error);
+        setValidationErrors([{ field: 'general', message: 'Failed to submit form. Please try again.' }]);
+      }
     }
     
     setLoading(false);
@@ -228,9 +249,11 @@ export const LeadCaptureForm = () => {
           {/* Display validation errors */}
           {validationErrors.length > 0 && (
             <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-lg">
-              <p className="text-destructive text-sm text-center">
-                Please fix the validation errors above
-              </p>
+              {validationErrors.map((error, index) => (
+                <p key={index} className="text-destructive text-sm text-center">
+                  {error.message}
+                </p>
+              ))}
             </div>
           )}
         </form>
